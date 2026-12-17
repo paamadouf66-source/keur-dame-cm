@@ -37,5 +37,131 @@ async function addComp(){let n=$('cname').value.trim();if(!n){say('compmsg','Don
 async function saveNote(){let v=+$('nv').value,m=+$('nmax').value;if($('nv').value===''||!m||v<0||v>m){say('notemsg','La note doit être comprise entre 0 et le barème.','err');return}let row={Eleve_id:+$('ns').value,Composition_id:+$('nc').value,Matieres_id:+$('nm').value,"Type_d'evaluation":+$('nt').value,"Notes_d'evaluation":v,Bareme:m};let {error}=await db.from('Notes').insert(row);if(error){say('notemsg',error.message,'err');return}say('notemsg','Note enregistrée.','ok');$('nv').value=''}
 async function results(){let {data,error}=await db.from('classement_eleves').select('*').eq('composition_id',+$('rc').value).order('rang');if(error){say('resmsg',error.message,'err');return}if(!data.length){say('resmsg','Pas encore de moyenne complète. Les sept matières sont nécessaires.');$('restable').innerHTML='';return}say('resmsg',data.length+' résultat(s).','ok');let sm=new Map(students.map(s=>[String(s.id),s]));$('restable').innerHTML='<table><tr><th>Rang</th><th>Élève</th><th>Moyenne /10</th><th>Appréciation</th></tr>'+data.map(x=>{let s=sm.get(String(x.eleve_id))||{};return `<tr><td>${x.rang}</td><td>${esc(s.prenom)} ${esc(s.nom)}</td><td>${Number(x.moyenne_generale).toFixed(2)}</td><td>${esc(x.appreciation)}</td></tr>`}).join('')+'</table>'}
 async function stats(){let id=+$('sc').value;let [a,b]=await Promise.all([db.from('resultats_par_matiere').select('matiere,note_sur_10').eq('composition_id',id),db.from('moyennes_generales').select('moyenne_generale,nombre_matieres').eq('composition_id',id)]);if(a.error||b.error){say('statsmsg',(a.error||b.error).message,'err');return}let complete=(b.data||[]).filter(x=>+x.nombre_matieres===7&&x.moyenne_generale!==null),pass=complete.filter(x=>+x.moyenne_generale>=5).length,fail=complete.length-pass;let g={};(a.data||[]).forEach(x=>{g[x.matiere]??={ok:0,no:0};+x.note_sur_10>=5?g[x.matiere].ok++:g[x.matiere].no++});$('statsout').innerHTML=`<h3>Réussite générale : ${pass}/${complete.length} (${complete.length?(100*pass/complete.length).toFixed(1):0}%)</h3><h3>Échec général : ${fail}/${complete.length}</h3><table><tr><th>Matière</th><th>Réussite</th><th>Échec</th><th>Effectif</th></tr>${Object.entries(g).map(([n,x])=>`<tr><td>${esc(n)}</td><td>${x.ok}</td><td>${x.no}</td><td>${x.ok+x.no}</td></tr>`).join('')}</table>`;say('statsmsg','Statistiques calculées. Seuil : 5/10.','ok')}
-async function pdf(){let eid=+$('bs').value,cid=+$('bc').value;try{let [s,c,m,g,r]=await Promise.all([db.from('Eleves').select('*').eq('id',eid).single(),db.from('Composition').select('*').eq('id',cid).single(),db.from('resultats_par_matiere').select('*').eq('eleve_id',eid).eq('composition_id',cid),db.from('moyennes_generales').select('*').eq('eleve_id',eid).eq('composition_id',cid).maybeSingle(),db.from('classement_eleves').select('*').eq('eleve_id',eid).eq('composition_id',cid).maybeSingle()]);let er=[s,c,m,g,r].find(x=>x.error);if(er)throw er.error;if(!g.data||+g.data.nombre_matieres!==7){say('pdfmsg','Il faut une note dans chacune des sept matières.','err');return}let {jsPDF}=window.jspdf,d=new jsPDF();d.setFontSize(16);d.text('ECOLE KEUR DAME',105,18,{align:'center'});d.setFontSize(13);d.text('BULLETIN SCOLAIRE - CM1',105,27,{align:'center'});d.setFontSize(10);d.text('Année scolaire : 2026-2027',14,40);d.text('Enseignante : Mme Djigo',14,47);d.text('Élève : '+s.data.prenom+' '+s.data.nom,14,57);d.text('Composition : '+c.data.nom+' - '+c.data.trimestre,14,64);let y=78;d.text('Matière',14,y);d.text('Note /10',150,y);y+=8;(m.data||[]).forEach(x=>{if(y>270){d.addPage();y=20}d.text(String(x.matiere),14,y);d.text(Number(x.note_sur_10).toFixed(2),150,y);y+=8});y+=8;d.text('Moyenne générale : '+Number(g.data.moyenne_generale).toFixed(2)+'/10',14,y);y+=9;d.text('Rang : '+(r.data?.rang??'—'),14,y);y+=9;d.text('Appréciation : '+(r.data?.appreciation||''),14,y);y+=12;d.text('Décision proposée : '+(+g.data.moyenne_generale>=5?'Passage en CM2 proposé':'Redoublement proposé'),14,y);y+=18;d.text('Signature de l’enseignante :',14,y);d.save('Bulletin_'+s.data.nom+'_'+s.data.prenom+'.pdf');say('pdfmsg','Bulletin généré. Vérifie-le avant usage officiel.','ok')}catch(e){say('pdfmsg',e.message||String(e),'err')}}
-</script></html>
+
+async function pdf(){
+  let eid=+$('bs').value,cid=+$('bc').value;
+  try{
+    let [s,c,m,g,r]=await Promise.all([
+      db.from('Eleves').select('*').eq('id',eid).single(),
+      db.from('Composition').select('*').eq('id',cid).single(),
+      db.from('resultats_par_matiere').select('*').eq('eleve_id',eid).eq('composition_id',cid),
+      db.from('moyennes_generales').select('*').eq('eleve_id',eid).eq('composition_id',cid).maybeSingle(),
+      db.from('classement_eleves').select('*').eq('eleve_id',eid).eq('composition_id',cid).maybeSingle()
+    ]);
+
+    let er=[s,c,m,g,r].find(x=>x.error);
+    if(er) throw er.error;
+
+    if(!g.data || +g.data.nombre_matieres!==7){
+      say('pdfmsg','Il faut une note dans chacune des sept matières.','err');
+      return;
+    }
+
+    let {jsPDF}=window.jspdf;
+    let d=new jsPDF();
+    let moyenne=Number(g.data.moyenne_generale).toFixed(2);
+    let appreciation=r.data?.appreciation||'';
+    let rang=r.data?.rang??'—';
+
+    // EN-TETE
+    d.setFillColor(23,50,77);
+    d.rect(0,0,210,38,'F');
+    d.setTextColor(255,255,255);
+    d.setFont('helvetica','bold');
+    d.setFontSize(18);
+    d.text('ECOLE KEUR DAME',105,15,{align:'center'});
+    d.setFontSize(13);
+    d.text('BULLETIN SCOLAIRE - CM1',105,25,{align:'center'});
+    d.setFontSize(10);
+    d.text('ANNEE SCOLAIRE 2026-2027',105,33,{align:'center'});
+
+    // IDENTIFICATION
+    d.setTextColor(30,40,55);
+    d.setFont('helvetica','normal');
+    d.setFontSize(11);
+    d.text('Enseignante : Mme Djigo',14,50);
+    d.text('Eleve : '+s.data.prenom+' '+s.data.nom,14,59);
+    d.text('Composition : '+c.data.nom+' - '+c.data.trimestre,14,68);
+
+    // TABLEAU
+    let y=82;
+    d.setFillColor(36,99,166);
+    d.rect(14,y,182,11,'F');
+    d.setTextColor(255,255,255);
+    d.setFont('helvetica','bold');
+    d.text('MATIERES',19,y+7.5);
+    d.text('NOTE /10',174,y+7.5,{align:'center'});
+
+    y+=11;
+    d.setFont('helvetica','normal');
+    d.setFontSize(10);
+
+    (m.data||[]).forEach((x,i)=>{
+      d.setFillColor(
+        i%2===0?242:255,
+        i%2===0?246:255,
+        i%2===0?250:255
+      );
+      d.rect(14,y,182,11,'F');
+      d.setDrawColor(210,220,230);
+      d.rect(14,y,182,11);
+      d.setTextColor(30,40,55);
+      d.text(String(x.matiere),19,y+7.3);
+      d.setFont('helvetica','bold');
+      d.text(Number(x.note_sur_10).toFixed(2),174,y+7.3,{align:'center'});
+      d.setFont('helvetica','normal');
+      y+=11;
+    });
+
+    // MOYENNE ET APPRECIATION
+    y+=12;
+    d.setFillColor(234,247,239);
+    d.roundedRect(14,y,182,25,3,3,'F');
+    d.setTextColor(20,91,52);
+    d.setFont('helvetica','bold');
+    d.setFontSize(15);
+    d.text('MOYENNE : '+moyenne+'/10',105,y+10,{align:'center'});
+    d.setFontSize(11);
+    d.text('APPRECIATION : '+appreciation,105,y+19,{align:'center'});
+
+    // CLASSEMENT
+    y+=37;
+    d.setTextColor(30,40,55);
+    d.setFont('helvetica','bold');
+    d.setFontSize(11);
+    d.text('Rang dans la classe : '+rang,14,y);
+    y+=10;
+    d.text('Decision proposee :',14,y);
+    d.setFont('helvetica','normal');
+    d.text(
+      +moyenne>=5?'Passage en CM2 propose':'Redoublement propose',
+      65,y
+    );
+
+    // SIGNATURES
+    y+=30;
+    d.setDrawColor(120,130,140);
+    d.line(14,y,85,y);
+    d.line(125,y,196,y);
+    d.setFontSize(9);
+    d.text('Signature de l’enseignante',14,y+7);
+    d.text('Signature du directeur',125,y+7);
+
+    // PIED DE PAGE
+    d.setFontSize(8);
+    d.setTextColor(120,120,120);
+    d.text(
+      'Ecole Keur Dame - Bulletin scolaire 2026-2027',
+      105,285,{align:'center'}
+    );
+
+    d.save('Bulletin_'+s.data.nom+'_'+s.data.prenom+'.pdf');
+    say('pdfmsg','Nouveau bulletin genere avec succes.','ok');
+
+  }catch(e){
+    say('pdfmsg',e.message||String(e),'err');
+  }
+}
+
+</script>
+</html>
