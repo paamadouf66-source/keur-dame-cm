@@ -184,6 +184,159 @@ async function pdf(){
   }
 }
 
+// NOUVEAU BULLETIN PDF AVEC RESSOURCES ET COMPETENCES
+async function pdf(){
+  let eid=+$('bs').value;
+  let cid=+$('bc').value;
+
+  try{
+    let [s,c,m,g,r,n,mat]=await Promise.all([
+      db.from('Eleves').select('*').eq('id',eid).single(),
+      db.from('Composition').select('*').eq('id',cid).single(),
+      db.from('resultats_par_matiere').select('*')
+        .eq('eleve_id',eid).eq('composition_id',cid),
+      db.from('moyennes_generales').select('*')
+        .eq('eleve_id',eid).eq('composition_id',cid).maybeSingle(),
+      db.from('classement_eleves').select('*')
+        .eq('eleve_id',eid).eq('composition_id',cid).maybeSingle(),
+      db.from('Notes').select('*')
+        .eq('Eleve_id',eid).eq('Composition_id',cid),
+      db.from('matieres').select('*').order('id')
+    ]);
+
+    let er=[s,c,m,g,r,n,mat].find(x=>x.error);
+    if(er) throw er.error;
+
+    if(!g.data || +g.data.nombre_matieres!==7){
+      say('pdfmsg','Les sept matières doivent être évaluées.','err');
+      return;
+    }
+
+    let {jsPDF}=window.jspdf;
+    let d=new jsPDF();
+    let moyenne=Number(g.data.moyenne_generale).toFixed(2);
+    let appreciation=r.data?.appreciation||'';
+    let rang=r.data?.rang??'—';
+
+    // EN-TETE
+    d.setFillColor(23,50,77);
+    d.rect(0,0,210,38,'F');
+    d.setTextColor(255,255,255);
+    d.setFont('helvetica','bold');
+    d.setFontSize(18);
+    d.text('ECOLE KEUR DAME',105,15,{align:'center'});
+    d.setFontSize(13);
+    d.text('BULLETIN SCOLAIRE - CM1',105,25,{align:'center'});
+    d.setFontSize(10);
+    d.text('ANNEE SCOLAIRE 2026-2027',105,33,{align:'center'});
+
+    // IDENTIFICATION
+    d.setTextColor(30,40,55);
+    d.setFont('helvetica','normal');
+    d.setFontSize(10);
+    d.text('Enseignante : Mme Djigo',14,49);
+    d.text('Eleve : '+s.data.prenom+' '+s.data.nom,14,57);
+    d.text('Composition : '+c.data.nom+' - '+c.data.trimestre,14,65);
+
+    // TABLEAU DES NOTES
+    let y=77;
+    d.setFillColor(36,99,166);
+    d.rect(14,y,182,13,'F');
+    d.setTextColor(255,255,255);
+    d.setFont('helvetica','bold');
+    d.setFontSize(9);
+    d.text('MATIERE',17,y+8);
+    d.text('RESS.',105,y+8,{align:'center'});
+    d.text('COMP.',137,y+8,{align:'center'});
+    d.text('FINAL /10',177,y+8,{align:'center'});
+
+    y+=13;
+    d.setFont('helvetica','normal');
+
+    mat.data.forEach((matiere,i)=>{
+      let lignes=(n.data||[]).filter(
+        x=>String(x.Matieres_id)===String(matiere.id)
+      );
+
+      let ress=lignes.find(x=>Number(x["Type_d'evaluation"])===1);
+      let comp=lignes.find(x=>Number(x["Type_d'evaluation"])===2);
+
+      
+let final=(m.data||[]).find(x=>String(x.matiere_id)===String(matiere.id));
+
+      d.setFillColor(i%2===0?242:255,i%2===0?246:255,i%2===0?250:255);
+      d.rect(14,y,182,13,'F');
+      d.setDrawColor(210,220,230);
+      d.rect(14,y,182,13);
+
+      d.setTextColor(30,40,55);
+      d.setFontSize(8);
+      d.text(String(matiere.nom).substring(0,34),17,y+8);
+
+      d.setFontSize(9);
+      d.text(
+        ress?Number(ress["Notes_d'evaluation"])+'/'+Number(ress.Bareme):'—',
+        105,y+8,{align:'center'}
+      );
+      d.text(
+        comp?Number(comp["Notes_d'evaluation"])+'/'+Number(comp.Bareme):'—',
+        137,y+8,{align:'center'}
+      );
+      d.setFont('helvetica','bold');
+      d.text(
+        final?Number(final.note_sur_10).toFixed(2):'—',
+        177,y+8,{align:'center'}
+      );
+      d.setFont('helvetica','normal');
+      y+=13;
+    });
+
+    // MOYENNE ET APPRECIATION
+    y+=10;
+    d.setFillColor(234,247,239);
+    d.roundedRect(14,y,182,24,3,3,'F');
+    d.setTextColor(20,91,52);
+    d.setFont('helvetica','bold');
+    d.setFontSize(14);
+    d.text('MOYENNE : '+moyenne+'/10',105,y+10,{align:'center'});
+    d.setFontSize(10);
+    d.text('APPRECIATION : '+appreciation,105,y+19,{align:'center'});
+
+    // CLASSEMENT ET DECISION
+    y+=36;
+    d.setTextColor(30,40,55);
+    d.setFontSize(10);
+    d.text('Rang dans la classe : '+rang,14,y);
+    y+=9;
+    d.text('Decision proposee :',14,y);
+    d.setFont('helvetica','normal');
+    d.text(
+      +moyenne>=5?'Passage en CM2 propose':'Redoublement propose',
+      65,y
+    );
+
+    // SIGNATURES
+    y+=27;
+    d.setDrawColor(120,130,140);
+    d.line(14,y,85,y);
+    d.line(125,y,196,y);
+    d.setFontSize(9);
+    d.text('Signature de l’enseignante',14,y+7);
+    d.text('Signature du directeur',125,y+7);
+
+    // PIED DE PAGE
+    d.setFontSize(8);
+    d.setTextColor(120,120,120);
+    d.text('Ecole Keur Dame - 2026-2027',105,285,{align:'center'});
+
+    d.save('Bulletin_'+s.data.nom+'_'+s.data.prenom+'.pdf');
+    say('pdfmsg','Bulletin detaille genere avec succes.','ok');
+
+  }catch(e){
+    say('pdfmsg',e.message||String(e),'err');
+  }
+}
+
 // ===== GESTION DES NOTES : MODIFIER ET SUPPRIMER =====
 
 const notesZone = document.createElement('div');
