@@ -5,6 +5,27 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
 body{font:16px system-ui;margin:0;background:#f3f6fa;color:#182433}header{background:#17324d;color:white;padding:18px}main{max-width:900px;margin:auto;padding:12px}.card{background:white;border:1px solid #d9e2ec;border-radius:12px;padding:15px;margin:12px 0}h2{color:#17324d;font-size:19px}label{display:block;margin:10px 0 4px;font-weight:600}input,select{box-sizing:border-box;width:100%;padding:11px;border:1px solid #cbd6e2;border-radius:8px;font:inherit}button{background:#2463a6;color:white;border:0;border-radius:8px;padding:11px 14px;margin:8px 5px 0 0;font-weight:600}button.active{background:#177245}.tabs{display:flex;flex-wrap:wrap;gap:5px}.hidden{display:none!important}.msg{padding:10px;background:#eef4fa;margin:9px 0;border-radius:8px}.err{background:#fff0f0;color:#922}.ok{background:#eaf7ef;color:#145b34}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}.wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}th{background:#eef2f6}
+
+/* Amelioration affichage mobile */
+#savedNotesList table {
+  min-width: 600px;
+  table-layout: auto;
+}
+#savedNotesList th,
+#savedNotesList td {
+  padding: 8px 5px;
+  white-space: normal;
+}
+#savedNotesList td:first-child {
+  min-width: 140px;
+}
+#savedNotesList td:last-child {
+  min-width: 125px;
+}
+#savedNotesList button {
+  padding: 8px;
+  font-size: 13px;
+}
 </style>
 <header><h2 style="color:white;margin:0">GESTION SCOLAIRE CM1</h2>École Keur Dame · 2026–2027 · Mme Djigo</header>
 <main>
