@@ -163,5 +163,151 @@ async function pdf(){
   }
 }
 
+// ===== GESTION DES NOTES : MODIFIER ET SUPPRIMER =====
+
+const notesZone = document.createElement('div');
+notesZone.innerHTML = `
+  <hr>
+  <h2>Gestion des notes enregistrées</h2>
+  <p>Sélectionne un élève et une composition pour afficher ses notes.</p>
+  <button type="button" id="showSavedNotes">Afficher / Actualiser les notes</button>
+  <div id="savedNotesMsg" class="msg"></div>
+  <div id="savedNotesList" class="wrap"></div>
+`;
+$('notes').appendChild(notesZone);
+
+async function loadSavedNotes() {
+  const studentId = $('ns').value;
+  const compId = $('nc').value;
+
+  if (!studentId || !compId) {
+    $('savedNotesList').innerHTML = '';
+    return;
+  }
+
+  $('savedNotesMsg').textContent = 'Chargement...';
+
+  const {data, error} = await db
+    .from('Notes')
+    .select('*')
+    .eq('Eleve_id', Number(studentId))
+    .eq('Composition_id', Number(compId))
+    .order('id');
+
+  if (error) {
+    say('savedNotesMsg', error.message, 'err');
+    return;
+  }
+
+  if (!data || data.length === 0) {
+    $('savedNotesMsg').textContent = 'Aucune note enregistrée.';
+    $('savedNotesList').innerHTML = '';
+    return;
+  }
+
+  $('savedNotesMsg').textContent = data.length + ' note(s) trouvée(s).';
+
+  $('savedNotesList').innerHTML = `
+    <table>
+      <tr>
+        <th>Matière</th>
+        <th>Type</th>
+        <th>Note</th>
+        <th>Barème</th>
+        <th>Actions</th>
+      </tr>
+      ${data.map(n => {
+        const mat = subjects.find(x => Number(x.id) === Number(n.Matieres_id));
+        const type = Number(n["Type_d'evaluation"]) === 1
+          ? 'Ressources' : 'Compétences';
+
+        return `
+          <tr>
+            <td>${esc(mat?.nom || 'Matière inconnue')}</td>
+            <td>${type}</td>
+            <td>${n["Notes_d'evaluation"]}</td>
+            <td>${n.Bareme}</td>
+            <td>
+              <button type="button" onclick="editSavedNote(${n.id})">Modifier</button>
+              <button type="button" onclick="deleteSavedNote(${n.id})">Supprimer</button>
+            </td>
+          </tr>
+        `;
+      }).join('')}
+    </table>
+  `;
+}
+
+async function editSavedNote(id) {
+  const {data, error} = await db
+    .from('Notes')
+    .select('*')
+    .eq('id', id)
+    .single();
+
+  if (error) {
+    say('savedNotesMsg', error.message, 'err');
+    return;
+  }
+
+  const oldValue = Number(data["Notes_d'evaluation"]);
+  const oldMax = Number(data.Bareme);
+
+  const answer = prompt(
+    'Nouvelle note (maximum : ' + oldMax + ') :',
+    oldValue
+  );
+
+  if (answer === null) return;
+
+  const value = Number(answer.replace(',', '.'));
+
+  if (answer.trim() === '' || !Number.isFinite(value) || value < 0 || value > oldMax) {
+    say('savedNotesMsg', 'Note invalide. Elle doit respecter le barème.', 'err');
+    return;
+  }
+
+  const {error: updateError} = await db
+    .from('Notes')
+    .update({"Notes_d'evaluation": value})
+    .eq('id', id);
+
+  if (updateError) {
+    say('savedNotesMsg', updateError.message, 'err');
+    return;
+  }
+
+  say('savedNotesMsg', 'Note modifiée avec succès.', 'ok');
+  await loadSavedNotes();
+}
+
+async function deleteSavedNote(id) {
+  if (!confirm('Confirmer la suppression définitive de cette note ?')) return;
+
+  const {error} = await db
+    .from('Notes')
+    .delete()
+    .eq('id', id);
+
+  if (error) {
+    say('savedNotesMsg', error.message, 'err');
+    return;
+  }
+
+  say('savedNotesMsg', 'Note supprimée.', 'ok');
+  await loadSavedNotes();
+}
+
+$('showSavedNotes').onclick = loadSavedNotes;
+$('ns').addEventListener('change', loadSavedNotes);
+$('nc').addEventListener('change', loadSavedNotes);
+
+// Recharger la liste après le chargement des données
+const originalReloadForNotes = reload;
+reload = async function() {
+  await originalReloadForNotes();
+  await loadSavedNotes();
+};
+
 </script>
 </html>
